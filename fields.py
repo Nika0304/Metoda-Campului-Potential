@@ -33,6 +33,7 @@ def potential_respingere(robot, obstacole, d0, eta):
 
 def forta_respingere(robot, obstacole, d0, eta):
     # F_r = eta * (d0 - d), pe directia dinspre obstacol spre robot
+
     # Fortele obstacolelor se aduna vectorial. Intoarce [Fx, Fy].
     forta = np.zeros(2)
     for poligon in obstacole:
@@ -46,7 +47,37 @@ def forta_respingere(robot, obstacole, d0, eta):
     return forta
 
 
+# Forta laterala (tangentiala la obstacole; porneste singura cand robotul e blocat)
+RAPORT_RAZA_LATERALA = 2.0     # raza ei de actiune = RAPORT_RAZA_LATERALA * d0
+
+
+def forta_laterala(robot, obstacole, d0, lat):
+    raza = RAPORT_RAZA_LATERALA * d0
+    forta = np.zeros(2)
+    if lat == 0:
+        return forta
+    for poligon in obstacole:
+        a = np.asarray(poligon, dtype=float)
+        ab = np.roll(a, -1, axis=0) - a                              # laturile
+        t = np.einsum("ij,ij->i", robot - a, ab) / np.einsum("ij,ij->i", ab, ab)
+        puncte = a + np.clip(t, 0.0, 1.0)[:, None] * ab               # cel mai apropiat punct de pe fiecare latura
+        vect = robot - puncte
+        dist = np.linalg.norm(vect, axis=1)
+        in_raza = (dist > 0) & (dist < raza)
+        if not in_raza.any():
+            continue
+        alese = in_raza & (t > 0) & (t < 1)                          # laturi cu punctul in interior
+        if not alese.any():                                          # doar varfuri: folosim cel mai apropiat
+            alese = np.zeros(len(dist), dtype=bool)
+            alese[np.argmin(np.where(in_raza, dist, np.inf))] = True
+        directie = vect[alese] / dist[alese][:, None]
+        pondere = (raza - dist[alese])[:, None]
+        forta += (pondere * np.column_stack([-directie[:, 1], directie[:, 0]])).sum(axis=0)
+    return lat * forta
+
+
 # Rezultanta
-def forta_totala(robot, obstacole, tinta, xi, eta, d0):
-    # F = F_a + F_r
-    return forta_atractie(robot, tinta, xi) + forta_respingere(robot, obstacole, d0, eta)
+def forta_totala(robot, obstacole, tinta, xi, eta, d0, lat=0.0):
+    # F = F_a + F_r + F_lat
+    return (forta_atractie(robot, tinta, xi) + forta_respingere(robot, obstacole, d0, eta)
+            + forta_laterala(robot, obstacole, d0, lat))
